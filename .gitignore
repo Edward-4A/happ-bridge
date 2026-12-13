@@ -1,0 +1,7 @@
+/.build/
+/*.exe
+/*.zip
+/*.pdf
+/engine/
+*.log
+__pycache__/

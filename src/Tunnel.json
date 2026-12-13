@@ -1,0 +1,34 @@
+{
+  "log": { "level": "warn", "timestamp": true },
+  "dns": {
+    "servers": [
+      { "type": "fakeip", "tag": "website-names", "inet4_range": "198.19.0.0/16", "inet6_range": "2001:2::/48" },
+      { "type": "https", "tag": "proxy-dns", "server": "1.1.1.1", "detour": "happ" }
+    ],
+    "rules": [
+      { "query_type": ["A", "AAAA"], "action": "route", "server": "website-names", "rewrite_ttl": 5 }
+    ],
+    "final": "proxy-dns"
+  },
+  "inbounds": [
+    {
+      "type": "tun",
+      "tag": "tun",
+      "interface_name": "Happ Bridge TUN",
+      "address": ["198.18.46.1/30", "fd72:6841:5050::1/126"],
+      "mtu": 1400,
+      "auto_route": true,
+      "strict_route": true,
+      "route_exclude_address": [],
+      "stack": "gvisor"
+    },
+    { "type": "socks", "tag": "diagnostics", "listen": "127.0.0.1", "listen_port": 0 }
+  ],
+  "outbounds": [
+    { "type": "socks", "tag": "happ", "version": "5", "server": "", "server_port": 10808, "bind_interface": "" }
+  ],
+  "route": {
+    "rules": [{ "port": 53, "action": "hijack-dns" }],
+    "final": "happ"
+  }
+}

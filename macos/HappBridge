@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+resources="$(cd "$(dirname "$0")/../Resources" && pwd -P)"
+exec /usr/bin/osascript - "$resources" <<'APPLESCRIPT'
+on run argv
+    set resources to item 1 of argv
+    repeat
+        try
+            set currentState to do shell script "if test -f /private/var/run/happ-bridge/active; then echo 'Блокировка включена'; else echo 'Туннель выключен'; fi"
+            set choice to button returned of (display dialog currentState buttons {"Закрыть", "Вернуть интернет", "Подключить"} default button "Подключить" cancel button "Закрыть" with title "Happ Bridge")
+            if choice is "Подключить" then
+                set portNumber to text returned of (display dialog "Включи Happ на Android и подключи Mac к точке доступа телефона. Укажи порт SOCKS5." default answer "10808" with title "Happ Bridge")
+                set arguments to " start " & quoted form of portNumber
+            else
+                set arguments to " stop"
+            end if
+            set statusText to do shell script "/bin/bash " & quoted form of (resources & "/bridge.sh") & arguments with administrator privileges
+            display dialog statusText buttons {"OK"} default button 1 with title "Happ Bridge"
+        on error messageText number errorNumber
+            if errorNumber is -128 then return
+            display dialog messageText buttons {"OK"} default button 1 with title "Happ Bridge"
+        end try
+    end repeat
+end run
+APPLESCRIPT
