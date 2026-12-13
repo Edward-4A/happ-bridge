@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 %global __strip /usr/bin/true
 Name: happ-bridge
-Version: 1.4.0
+Version: 1.4.2
 Release: 1
 Summary: Desktop tunnel through Happ on Android
 License: GPL-3.0-or-later

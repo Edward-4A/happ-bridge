@@ -36,12 +36,16 @@ def gateway():
     raise ValueError('Подключитесь к точке доступа Android по Wi-Fi.')
 
 
-def config(dev, ip, port):
+def config(dev, ip, port, compatibility=True):
     cfg = json.loads((HOME / 'Tunnel.json').read_text())
     tun = cfg['inbounds'][0]
     tun.update(interface_name='happ0', route_exclude_address=[ip + '/32'])
     cfg['inbounds'] = [tun]
     cfg['outbounds'][0].update(server=ip, server_port=port, bind_interface=dev)
+    routes = cfg['route']['rules']
+    if compatibility:
+        routes.append(dict(network='udp', port=443, action='reject', method='default'))
+    routes.append(dict(network='udp', action='resolve', server='proxy-dns', strategy='ipv4_only'))
     return json.dumps(cfg)
 
 
@@ -70,14 +74,14 @@ def main():
                 run('nft', 'delete', 'table', 'inet', TABLE)
             print('Блокировка Happ Bridge снята.')
             return
-        if len(sys.argv) != 3 or sys.argv[1] != 'start':
-            raise ValueError('Ожидается start PORT или stop')
+        if len(sys.argv) != 3 or sys.argv[1] not in ('start', 'start-full-udp'):
+            raise ValueError('Ожидается start PORT, start-full-udp PORT или stop')
         port = int(sys.argv[2])
         if not 1 <= port <= 65535:
             raise ValueError('Недопустимый порт')
         dev, ip = gateway()
         candidate = STATE / 'next.json'
-        candidate.write_text(config(dev, ip, port))
+        candidate.write_text(config(dev, ip, port, sys.argv[1] == 'start'))
         run(str(HOME / 'sing-box'), 'check', '-c', str(candidate))
         if Path('/sys/class/net/happ0').exists() and not guarded:
             raise ValueError('Интерфейс happ0 уже занят.')

@@ -1,0 +1,29 @@
+name: Windows 1.4.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/windows-141.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /WX /Fe:HappGuard.exe src\Guard.cpp /link fwpuclnt.lib iphlpapi.lib ws2_32.lib bcrypt.lib
+      - shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip -OutFile engine.zip
+          if ((Get-FileHash engine.zip).Hash -ne '51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1') { throw 'Invalid SHA256' }
+          Expand-Archive engine.zip -DestinationPath .
+          Rename-Item sing-box-1.14.9-windows-amd64 engine
+          ./src/Build-Launcher.ps1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v1.4.1 --target "$env:GITHUB_SHA" --title "Happ Bridge 1.4.1 · Windows x64" --notes "Режим совместимости с YouTube включён по умолчанию. Добавлены повторные проверки UDP." HappBridge.exe

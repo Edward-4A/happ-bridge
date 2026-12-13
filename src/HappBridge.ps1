@@ -146,11 +146,24 @@ function Update-Buttons {
     $adapterList.Enabled = !$active
     $refresh.Enabled = !$active
     $port.Enabled = !$active
+    $videoMode.Enabled = !$active
     $restoreButton.Enabled = $active -or $script:guardStatus -ne '0'
     $protection.Text = switch ($script:guardStatus) {
         '1' { 'Прямой выход заблокирован. Блокировка действует и после закрытия окна.' }
         '0' { 'Прямой выход разрешён.' }
         default { 'Состояние блокировки неизвестно. Используй «Вернуть обычный интернет».' }
+    }
+}
+
+function Set-UdpRoutes($configuration, [bool]$compatibility) {
+    if ($compatibility) {
+        $configuration.route.rules += [pscustomobject]@{
+            network = 'udp'; port = 443; action = 'reject'; method = 'default'
+        }
+    }
+    # Resolve fake-IP domains through Happ for SOCKS relays that need numeric UDP targets.
+    $configuration.route.rules += [pscustomobject]@{
+        network = 'udp'; action = 'resolve'; server = 'proxy-dns'; strategy = 'ipv4_only'
     }
 }
 
@@ -162,6 +175,7 @@ function Start-Bridge {
         $tunnelAlias = 'Happ Bridge TUN ' + $sessionId.Substring(0, 12)
         $stopEventName = 'Local\HappBridge.Stop.' + $sessionId
         $configuration = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Tunnel.json') -Raw | ConvertFrom-Json
+        Set-UdpRoutes $configuration $videoMode.Checked
         $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
         try {
             $listener.Start()
@@ -246,7 +260,7 @@ function Check-Bridge {
             Stop-Child $script:proxyCheck
             $script:proxyCheck = $null
             $status.Text = 'Happ доступен. HTTPS через туннель работает.'
-            if (!$script:udpChecked -and !$script:udp) {
+            if (!$script:udp -and (!$script:udpChecked -or $now -ge $script:nextUdp)) {
                 $script:udp = Start-HiddenProcess $guard 'probe-udp'
                 $script:udpDeadline = $now.AddSeconds(7)
                 $udpStatus.Text = 'Проверяем UDP…'
@@ -269,8 +283,9 @@ function Check-Bridge {
         $works = $script:udp.HasExited -and $script:udp.ExitCode -eq 0
         Stop-Child $script:udp
         $script:udp = $null
+        $script:nextUdp = if ($works) { $now.AddMinutes(5) } else { $now.AddSeconds(30) }
         $script:udpChecked = $true
-        $udpStatus.Text = if ($works) { 'UDP через туннель подтверждён.' } else { 'UDP не подтверждён. Звонки и игры могут не работать.' }
+        $udpStatus.Text = if ($works) { 'UDP через туннель подтверждён.' } else { 'UDP не подтверждён. Повтор через 30 секунд.' }
     }
     if (!$script:https -and $now -ge $script:nextProbe) {
         $script:https = Start-HiddenProcess $curl '-q --noproxy "*" --max-time 5 -fs -o NUL https://example.com/'
@@ -281,8 +296,8 @@ function Check-Bridge {
 $form = New-Object System.Windows.Forms.Form
 $appIcon = [System.Drawing.Icon]::new((Join-Path $PSScriptRoot 'HappBridge.ico'))
 $form.Icon = $appIcon
-$form.Text = 'Happ Bridge 1.3'
-$form.ClientSize = New-Object Drawing.Size(525, 327)
+$form.Text = 'Happ Bridge 1.4.1'
+$form.ClientSize = New-Object Drawing.Size(525, 361)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
@@ -307,12 +322,14 @@ $port = Add-Control NumericUpDown '' 150 90 100 30
 $port.Minimum = 1
 $port.Maximum = 65535
 $port.Value = 10808
-$connect = Add-Control Button 'Подключить через Happ' 20 132 232 34
-$restoreButton = Add-Control Button 'Вернуть обычный интернет' 264 132 241 34
-$status = Add-Control Label 'Туннель выключен.' 20 184 485 25
-$udpStatus = Add-Control Label 'UDP ещё не проверен.' 20 213 485 25
-$protection = Add-Control Label '' 20 243 485 40
-$openLog = Add-Control Button 'Открыть журнал' 20 284 165 29
+$videoMode = Add-Control CheckBox 'Совместимость с YouTube (отключить UDP на порту 443)' 20 126 485 28
+$videoMode.Checked = $true
+$connect = Add-Control Button 'Подключить через Happ' 20 166 232 34
+$restoreButton = Add-Control Button 'Вернуть обычный интернет' 264 166 241 34
+$status = Add-Control Label 'Туннель выключен.' 20 218 485 25
+$udpStatus = Add-Control Label 'UDP ещё не проверен.' 20 247 485 25
+$protection = Add-Control Label '' 20 277 485 40
+$openLog = Add-Control Button 'Открыть журнал' 20 318 165 29
 
 $adapterList.Add_SelectedIndexChanged({ Update-Buttons })
 $refresh.Add_Click({ Refresh-Hotspots; Update-Buttons })
