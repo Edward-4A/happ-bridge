@@ -121,10 +121,18 @@ printf '%s\n' "$pf_status" | awk '/Token[[:space:]]*:/ {print $NF}' > "$state/to
 [[ -s "$state/token" ]] || fail 'macOS не вернула токен управления PF.'
 "$pf" -F states >/dev/null
 : > "$state/active"
-nohup "$state/sing-box" run --disable-color -c "$state/config.json" > "$state/log" 2>&1 </dev/null &
-echo "$!" > "$state/pid"
+# AppleScript's privileged shell has pipes but no controlling terminal.
+(
+    trap '' HUP
+    exec "$state/sing-box" run --disable-color -c "$state/config.json"
+) </dev/null >"$state/log" 2>&1 &
+pid=$!
+printf '%s\n' "$pid" > "$state/pid"
 for ((attempt=0; attempt<12; attempt++)); do
-    kill -0 "$(cat "$state/pid")" 2>/dev/null || fail "$(tail -n 5 "$state/log")"
+    if ! kill -0 "$pid" 2>/dev/null; then
+        details="$(tail -n 5 "$state/log")"
+        fail "${details:-sing-box завершился до запуска туннеля.}"
+    fi
     if curl -q --noproxy '*' --max-time 3 -fs -o /dev/null https://example.com/; then
         printf '%s\n' 'HTTPS через туннель работает. Прямой выход заблокирован.'
         exit
