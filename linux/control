@@ -1,0 +1,107 @@
+#!/usr/bin/python3 -I
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+HOME = Path('/usr/libexec/happ-bridge')
+STATE = Path('/run/happ-bridge')
+UNIT = 'happ-bridge.service'
+TABLE = 'happ_bridge'
+os.environ['PATH'] = '/usr/sbin:/usr/bin'
+
+
+def run(*args, data=None):
+    return subprocess.run(args, text=True, input=data, stdout=subprocess.PIPE,
+                          check=True).stdout
+
+
+def gateway():
+    routes = json.loads(run('ip', '-4', '-j', 'route', 'show', 'default'))
+    for r in sorted(routes, key=lambda x: x.get('metric', 0)):
+        dev = r.get('dev', '')
+        if not re.fullmatch(r'[a-zA-Z0-9_.-]{1,15}', dev) or not r.get('gateway'):
+            continue
+        if not (Path('/sys/class/net') / dev / 'phy80211').exists():
+            continue
+        ip = ipaddress.IPv4Address(r['gateway'])
+        if any(ip in ipaddress.ip_network(n) for n in
+               ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
+            return dev, str(ip)
+    raise ValueError('Подключитесь к точке доступа Android по Wi-Fi.')
+
+
+def config(dev, ip, port):
+    cfg = json.loads((HOME / 'Tunnel.json').read_text())
+    tun = cfg['inbounds'][0]
+    tun.update(interface_name='happ0', route_exclude_address=[ip + '/32'])
+    cfg['inbounds'] = [tun]
+    cfg['outbounds'][0].update(server=ip, server_port=port, bind_interface=dev)
+    return json.dumps(cfg)
+
+
+def rules(dev, ip, port):
+    return f'''table inet {TABLE} {{
+ chain guard {{
+  type filter hook output priority -50; policy drop;
+  oifname "lo" accept
+  oifname "happ0" accept
+  oifname "{dev}" ip daddr {ip} tcp dport {port} meta skuid 0 accept
+  oifname "{dev}" ip protocol udp udp sport 68 udp dport 67 accept
+ }}
+}}
+'''
+
+
+def main():
+    os.umask(0o077)
+    STATE.mkdir(exist_ok=True, mode=0o700)
+    with (STATE / 'lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        guarded = f'table inet {TABLE}' in run('nft', 'list', 'tables').splitlines()
+        if sys.argv[1:] == ['stop']:
+            run('systemctl', 'stop', UNIT)
+            if guarded:
+                run('nft', 'delete', 'table', 'inet', TABLE)
+            print('Блокировка Happ Bridge снята.')
+            return
+        if len(sys.argv) != 3 or sys.argv[1] != 'start':
+            raise ValueError('Ожидается start PORT или stop')
+        port = int(sys.argv[2])
+        if not 1 <= port <= 65535:
+            raise ValueError('Недопустимый порт')
+        dev, ip = gateway()
+        candidate = STATE / 'next.json'
+        candidate.write_text(config(dev, ip, port))
+        run(str(HOME / 'sing-box'), 'check', '-c', str(candidate))
+        if Path('/sys/class/net/happ0').exists() and not guarded:
+            raise ValueError('Интерфейс happ0 уже занят.')
+        batch = (f'delete table inet {TABLE}\n' if guarded else '') + rules(dev, ip, port)
+        run('nft', '-f', '-', data=batch)
+        try:
+            candidate.replace(STATE / 'config.json')
+            run('systemctl', 'restart', UNIT)
+            for _ in range(60):
+                if Path('/sys/class/net/happ0').exists():
+                    run('resolvectl', 'dns', 'happ0', '198.18.46.2')
+                    run('resolvectl', 'domain', 'happ0', '~.')
+                    print(f'Туннель запущен через {ip}:{port}. Прямой выход заблокирован.')
+                    return
+                time.sleep(.2)
+            raise ValueError('Не появился happ0. Проверьте journalctl -u happ-bridge')
+        except Exception:
+            print('Блокировка остаётся включённой. Для снятия нажмите «Вернуть интернет».',
+                  file=sys.stderr)
+            raise
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        sys.exit(str(exc))

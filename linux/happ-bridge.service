@@ -1,0 +1,7 @@
+[Unit]
+Description=Happ Bridge SOCKS tunnel
+ConditionPathExists=/run/happ-bridge/config.json
+
+[Service]
+ExecStart=/usr/libexec/happ-bridge/sing-box run -c /run/happ-bridge/config.json
+Restart=no

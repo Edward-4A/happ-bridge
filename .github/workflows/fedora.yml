@@ -1,0 +1,37 @@
+name: Fedora RPM
+on:
+  push:
+    paths: ['linux/**', '.github/workflows/fedora.yml', 'src/Tunnel.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker run --rm --cap-add NET_ADMIN -v "$PWD:/project" fedora:43 bash /project/linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora
+          path: '*.rpm'
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fedora
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(ls happ-bridge-*.rpm | cut -d- -f3)
+          if ! gh release view "v$version" >/dev/null 2>&1; then
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Happ Bridge $version · Fedora x86_64" --notes "Экспериментальная сборка для Fedora Workstation x86_64. Установка и ограничения описаны в README. Проверка с реальным телефоном пока не проводилась." *.rpm
+          fi

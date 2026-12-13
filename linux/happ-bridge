@@ -1,0 +1,67 @@
+#!/usr/bin/python3 -I
+import subprocess
+import threading
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, GLib
+
+GLib.set_prgname('happ-bridge')
+win = Gtk.Window(title='Happ Bridge')
+win.set_icon_name('happ-bridge')
+win.set_border_width(24)
+win.set_default_size(430, 350)
+win.connect('destroy', Gtk.main_quit)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+win.add(box)
+box.add(Gtk.Image.new_from_icon_name('happ-bridge', Gtk.IconSize.DIALOG))
+box.add(Gtk.Label(label='Подключитесь к Wi-Fi телефона.\nВ Happ разрешите доступ к SOCKS5 из сети.'))
+row = Gtk.Box(spacing=12)
+row.add(Gtk.Label(label='Порт SOCKS5'))
+port = Gtk.SpinButton.new_with_range(1, 65535, 1)
+port.set_value(10808)
+row.pack_end(port, False, False, 0)
+box.add(row)
+start = Gtk.Button(label='Подключить')
+start.get_style_context().add_class('suggested-action')
+stop = Gtk.Button(label='Вернуть интернет')
+box.add(start)
+box.add(stop)
+status = Gtk.Label()
+status.set_line_wrap(True)
+status.set_max_width_chars(46)
+status.set_selectable(True)
+box.add(status)
+box.add(Gtk.Label(label='Закрытие окна сохраняет режим до перезагрузки.'))
+
+
+def finish(msg):
+    status.set_text(msg)
+    box.set_sensitive(True)
+
+
+def work(args):
+    try:
+        p = subprocess.run(['pkexec', '/usr/libexec/happ-bridge/control', *args],
+                           capture_output=True, text=True)
+        msg = (p.stdout if p.returncode == 0 else p.stderr).strip()
+        if p.returncode == 0 and args[0] == 'start':
+            probe = subprocess.run(['curl', '-q', '--noproxy', '*', '-fsS',
+                                    '--max-time', '10', '-o', '/dev/null', 'https://example.com/'])
+            msg += '\nHTTPS работает.' if not probe.returncode else '\nHTTPS не подтверждён. Проверьте Happ и порт.'
+        GLib.idle_add(finish, msg or 'Действие отменено.')
+    except OSError as exc:
+        GLib.idle_add(finish, str(exc))
+
+
+def launch(button):
+    args = ['start', str(port.get_value_as_int())] if button == start else ['stop']
+    box.set_sensitive(False)
+    status.set_text('Ожидание подтверждения и настройки сети…')
+    threading.Thread(target=work, args=(args,), daemon=True).start()
+
+
+start.connect('clicked', launch)
+stop.connect('clicked', launch)
+if __name__ == '__main__':
+    win.show_all()
+    Gtk.main()

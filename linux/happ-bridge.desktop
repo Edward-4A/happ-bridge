@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Happ Bridge
+Comment=Подключение через Happ на Android
+Exec=/usr/bin/happ-bridge
+Icon=happ-bridge
+Categories=Network;
+Terminal=false

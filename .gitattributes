@@ -1,2 +1,5 @@
 macos/** text eol=lf
 *.cmd text eol=crlf
+linux/** text eol=lf
+linux/*.png binary
+.github/** text eol=lf
