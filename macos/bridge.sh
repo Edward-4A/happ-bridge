@@ -72,8 +72,19 @@ printf '%s\n' "$gateway" | awk -F. '
     END { exit !ok }' || fail 'Подключись по Wi-Fi к точке доступа телефона.'
 
 root_rules="$("$pf" -sr 2>/dev/null)"
-[[ "$root_rules" == 'anchor "com.apple/*" all' ]] ||
+# macOS can list its packet-normalization anchor alongside the filter anchor.
+if ! awk '
+    NF == 0 { next }
+    { $1 = $1 }
+    $0 == "anchor \"com.apple/*\" all" { filter_count++; next }
+    $0 == "scrub-anchor \"com.apple/*\"" ||
+    $0 == "scrub-anchor \"com.apple/*\" all" ||
+    $0 == "scrub-anchor \"com.apple/*\" all fragment reassemble" { scrub_count++; next }
+    { unexpected = 1 }
+    END { exit !(filter_count == 1 && scrub_count <= 1 && !unexpected) }
+' <<< "$root_rules"; then
     fail 'В macOS обнаружена нестандартная конфигурация PF. Подключение остановлено.'
+fi
 child_rules="$("$pf" -a '*' -sr 2>/dev/null)"
 if grep -Eq '^([[:space:]]*)(pass|block|match) ' <<< "$child_rules"; then
     fail 'В PF уже действуют другие правила фильтрации. Подключение остановлено.'
