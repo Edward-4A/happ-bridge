@@ -3,6 +3,16 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+
+public static class HappBridgeTaskbar
+{
+    [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+}
+'@
+[void][HappBridgeTaskbar]::SetCurrentProcessExplicitAppUserModelID('Edward4A.HappBridge')
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $project = Split-Path -Parent $PSScriptRoot
@@ -269,6 +279,8 @@ function Check-Bridge {
 }
 
 $form = New-Object System.Windows.Forms.Form
+$appIcon = [System.Drawing.Icon]::new((Join-Path $PSScriptRoot 'HappBridge.ico'))
+$form.Icon = $appIcon
 $form.Text = 'Happ Bridge 1.3'
 $form.ClientSize = New-Object Drawing.Size(525, 327)
 $form.StartPosition = 'CenterScreen'
@@ -334,6 +346,7 @@ try {
     $timer.Dispose()
     Stop-Workers
     $form.Dispose()
+    $appIcon.Dispose()
     $mutex.ReleaseMutex()
     $mutex.Dispose()
 }

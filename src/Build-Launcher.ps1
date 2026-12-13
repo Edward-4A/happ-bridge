@@ -13,7 +13,7 @@ try {
     try {
         foreach ($file in @(
             'HappGuard.exe', 'engine/sing-box.exe', 'engine/libcronet.dll', 'engine/LICENSE',
-            'src/HappBridge.ps1', 'src/Tunnel.json'
+            'src/HappBridge.ps1', 'src/Tunnel.json', 'src/HappBridge.ico'
         )) {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($payload, (Join-Path $root $file), $file)
         }
@@ -25,6 +25,7 @@ try {
         '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/warnaserror+', '/codepage:65001',
         '/reference:System.Windows.Forms.dll', '/reference:System.IO.Compression.dll',
         "/win32manifest:$PSScriptRoot\Launcher.manifest", "/resource:$payloadPath,HappBridge.payload",
+        "/win32icon:$PSScriptRoot\HappBridge.ico",
         "/out:$output", "$PSScriptRoot\Launcher.cs"
     )
     & $compiler @compilerArgs

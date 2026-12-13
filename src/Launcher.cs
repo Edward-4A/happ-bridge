@@ -60,7 +60,7 @@ internal static class Launcher
     private static readonly string[] BundledFiles =
     {
         "HappGuard.exe", "engine/sing-box.exe", "engine/libcronet.dll", "engine/LICENSE",
-        "src/HappBridge.ps1", "src/Tunnel.json"
+        "src/HappBridge.ps1", "src/Tunnel.json", "src/HappBridge.ico"
     };
 
     private static void Unpack(string staging)
